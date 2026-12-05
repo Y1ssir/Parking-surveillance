@@ -1,0 +1,4 @@
+ultralytics>=8.4.0
+opencv-python>=4.10.0
+numpy>=1.26.0
+lapx>=0.5.5
