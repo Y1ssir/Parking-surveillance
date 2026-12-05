@@ -24,7 +24,7 @@ Thumbs.db
 # Training runs & datasets
 runs/
 datasets/
-data/finetune_topdown/
+data/finetune_*/
 data/*.zip
 data/raw_videos/*
 !data/raw_videos/.gitkeep
