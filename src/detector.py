@@ -19,7 +19,7 @@ class Detection:
     foot: tuple #bottom center of the box coordinates(used to track human feets)
 
 class Detector:
-    def __init__(self, model_path="yolov8n.pt", conf=0.4, imgsz=960,
+    def __init__(self, model_path="yolov8n.pt", conf=0.6, imgsz=960,
                  max_width=1280, min_box_height=25, tracker="bytetrack.yaml"):
         self.model = YOLO(model_path)
         self.conf = conf
