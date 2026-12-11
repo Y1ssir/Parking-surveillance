@@ -19,8 +19,8 @@ class Detection:
     foot: tuple #bottom center of the box coordinates(used to track human feets)
 
 class Detector:
-    def __init__(self, model_path="yolov8n.pt", conf=0.6, imgsz=960,
-                 max_width=1280, min_box_height=25, tracker="bytetrack.yaml"):
+    def __init__(self, model_path="yolov8n.pt", conf=0.4, imgsz=960,
+                 max_width=1280, min_box_height=18, tracker="bytetrack.yaml"):
         self.model = YOLO(model_path)
         self.conf = conf
         self.imgsz = imgsz
@@ -54,16 +54,18 @@ class Detector:
         )
         boxes = results[0].boxes
         detections = []
-        if boxes.id is None:
+        if boxes is None or boxes.xyxy is None or len(boxes) == 0:
             return frame, detections
+        # Tracking can fail on a frame; still return the boxes so cars/people are not dropped.
+        track_ids = boxes.id if boxes.id is not None else [None] * len(boxes)
 
-        for box, tid, cls, conf in zip(boxes.xyxy, boxes.id, boxes.cls, boxes.conf):
+        for box, tid, cls, conf in zip(boxes.xyxy, track_ids, boxes.cls, boxes.conf):
             x1, y1, x2, y2 = box.tolist()
             if (y2 - y1) < self.min_box_height:
                 continue
             cls = int(cls)
             detections.append(Detection(
-                track_id=int(tid),
+                track_id=int(tid) if tid is not None else -1,
                 kind="person" if cls in self.person_ids else "vehicle",
                 label=self.model.names[cls],
                 conf=float(conf),

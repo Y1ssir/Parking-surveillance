@@ -1,10 +1,14 @@
 """
-evaluate.py - Compare stock and fine-tuned models on a held-out test split
-(0: person, 1: vehicle) and print an ablation table.
+evaluate.py - Compare models on a held-out split and print precision, recall, mAP@50.
+
+Score a fine-tune against the pretrained checkpoint of the same size
+(yolov8n.pt against a nano fine-tune, yolov8s.pt against a small fine-tune).
+Ground-truth ids are read through data.yaml names, so the 2-class parking
+set (person / vehicle) and an 80-class COCO yaml both work.
 
 Usage:
     python training/evaluate.py --data data/finetune_elevated/data.yaml ^
-        --models yolov8n.pt yolov8s.pt runs/parking/finetuned_parking/weights/best.pt
+        --models yolov8n.pt best_elevated.onnx
 """
 import argparse
 import glob
@@ -36,7 +40,23 @@ def box_iou(a, b):
     return inter / union if union > 0 else 0.0
 
 
-def load_gt(img_paths):
+def kind_from_names(names):
+    """Map a dataset class id to 0=person or 1=vehicle. Other classes are ignored."""
+    if names is None:
+        names = {0: "person", 1: "vehicle"}
+    if isinstance(names, list):
+        names = dict(enumerate(names))
+    kind = {}
+    for cid, name in names.items():
+        n = str(name).lower()
+        if n in PERSON_NAMES:
+            kind[int(cid)] = 0
+        elif n in VEHICLE_NAMES:
+            kind[int(cid)] = 1
+    return kind
+
+
+def load_gt(img_paths, kind_map):
     gts = {}
     for ip in img_paths:
         img = cv2.imread(ip)
@@ -47,9 +67,13 @@ def load_gt(img_paths):
             with open(lbl, "r", encoding="utf-8") as f:
                 for line in f:
                     p = line.strip().split()
-                    if len(p) >= 5:
-                        cid, cx, cy, bw, bh = int(p[0]), float(p[1]) * w, float(p[2]) * h, float(p[3]) * w, float(p[4]) * h
-                        boxes.append((cid, (cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2)))
+                    if len(p) < 5:
+                        continue
+                    kind = kind_map.get(int(float(p[0])))
+                    if kind is None:
+                        continue
+                    cx, cy, bw, bh = float(p[1]) * w, float(p[2]) * h, float(p[3]) * w, float(p[4]) * h
+                    boxes.append((kind, (cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2)))
         gts[ip] = boxes
     return gts
 
@@ -146,7 +170,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="path to data.yaml")
     ap.add_argument("--split", default="test", choices=["val", "test"])
-    ap.add_argument("--models", nargs="+", default=["yolov8n.pt", "yolov8s.pt"])
+    ap.add_argument("--models", nargs="+", default=["yolov8n.pt", "best_elevated.onnx"])
     ap.add_argument("--conf", type=float, default=0.4)
     ap.add_argument("--imgsz", type=int, default=960)
     args = ap.parse_args()
@@ -161,8 +185,12 @@ def main():
     if not img_paths:
         raise SystemExit(f"No images found in {img_dir}")
 
-    gts = load_gt(img_paths)
-    print(f"Evaluating on {len(img_paths)} '{args.split}' images (conf={args.conf}, imgsz={args.imgsz}):\n")
+    kind_map = kind_from_names(cfg.get("names"))
+    if not kind_map:
+        raise SystemExit(f"No person or vehicle names in {args.data}")
+    gts = load_gt(img_paths, kind_map)
+    print(f"Evaluating on {len(img_paths)} '{args.split}' images (conf={args.conf}, imgsz={args.imgsz}).")
+    print("Compare a fine-tune to the pretrained model of the same size (n vs n, s vs s).\n")
     print("| Model | mAP@50 | Person P / R | Vehicle P / R | Speed (FPS) |")
     print("| :--- | :---: | :---: | :---: | :---: |")
     for m in args.models:

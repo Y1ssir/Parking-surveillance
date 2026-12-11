@@ -19,7 +19,13 @@ from alerts import AlertManager
 # ----------------------------------------------------------------- settings
 VIDEO = sys.argv[1] if len(sys.argv) > 1 else "data/raw_videos/test2.mp4"
 FRAME_SKIP = 2          # process 1 frame out of N (faster, timing stays correct)
-MODEL_PATH = next((p for p in ("best_elevated2.onnx","best_elevated.onnx", "best_elevated.pt", "best_topdown.pt") if os.path.exists(p)), "yolov8n.pt")
+MODEL_PATH = next((p for p in (
+    "best_elevated.onnx",
+    "best_elevated.pt",
+    "best_elevated2.onnx",
+    "final_model.onnx",
+    "best_topdown.pt",
+) if os.path.exists(p)), "yolov8n.pt")
 SHOW = True             # set False to run without a window
 
 # Polygon(s) in pixels of the RESIZED frame (1280 wide). EDIT for your video.
@@ -63,7 +69,7 @@ def main():
     if not cap.isOpened():
         raise SystemExit(f"Could not open video: {VIDEO}")
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    print(f"Video: {VIDEO} | FPS: {fps:.2f} | frames: {int(cap.get(cv2.CAP_PROP_FRAME_COUNT))}")
+    print(f"Video: {VIDEO} | model: {MODEL_PATH} | FPS: {fps:.2f} | frames: {int(cap.get(cv2.CAP_PROP_FRAME_COUNT))}")
 
     detector, engine, alerts = Detector(model_path=MODEL_PATH), RuleEngine(CFG), AlertManager()
     counts, banner, banner_until = Counter(), "", 0.0
