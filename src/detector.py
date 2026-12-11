@@ -18,6 +18,30 @@ class Detection:
     center: tuple #center of the box coordinates
     foot: tuple #bottom center of the box coordinates(used to track human feets)
 
+
+def _num(val):
+    """Python scalar from a tensor / numpy value, or None."""
+    if val is None:
+        return None
+    if hasattr(val, "item"):
+        val = val.item()
+    return val
+
+
+def _names_map(names):
+    if isinstance(names, dict):
+        out = {}
+        for k, v in names.items():
+            try:
+                out[int(k)] = str(v)
+            except (TypeError, ValueError):
+                continue
+        return out
+    if isinstance(names, (list, tuple)):
+        return {i: str(n) for i, n in enumerate(names)}
+    return None
+
+
 class Detector:
     def __init__(self, model_path="yolov8n.pt", conf=0.4, imgsz=960,
                  max_width=1280, min_box_height=18, tracker="bytetrack.yaml"):
@@ -31,11 +55,11 @@ class Detector:
         self.target_classes = sorted(self.person_ids | self.vehicle_ids)
 
     def _resolve_classes(self):
-        names = getattr(self.model, "names", None)
-        if not isinstance(names, dict):
+        names = _names_map(getattr(self.model, "names", None))
+        if not names:
             return {PERSON_ID}, set(VEHICLE_IDS)
-        p_ids = {cid for cid, name in names.items() if str(name).lower() in PERSON_NAMES}
-        v_ids = {cid for cid, name in names.items() if str(name).lower() in VEHICLE_NAMES}
+        p_ids = {cid for cid, name in names.items() if name.lower() in PERSON_NAMES}
+        v_ids = {cid for cid, name in names.items() if name.lower() in VEHICLE_NAMES}
         if not p_ids and not v_ids:
             return {PERSON_ID}, set(VEHICLE_IDS)
         return p_ids, v_ids
@@ -52,23 +76,38 @@ class Detector:
             frame, persist=True, classes=self.target_classes,
             tracker=self.tracker, conf=self.conf, imgsz=self.imgsz, verbose=False,
         )
-        boxes = results[0].boxes
         detections = []
-        if boxes is None or boxes.xyxy is None or len(boxes) == 0:
+        if not results or results[0].boxes is None or results[0].boxes.xyxy is None:
             return frame, detections
-        # Tracking can fail on a frame; still return the boxes so cars/people are not dropped.
-        track_ids = boxes.id if boxes.id is not None else [None] * len(boxes)
+        boxes = results[0].boxes
+        if len(boxes) == 0:
+            return frame, detections
 
-        for box, tid, cls, conf in zip(boxes.xyxy, track_ids, boxes.cls, boxes.conf):
-            x1, y1, x2, y2 = box.tolist()
+        # No track ids this frame: do not invent a shared id (-1). Rules would
+        # merge every untracked box into one fake object.
+        if boxes.id is None:
+            return frame, detections
+
+        names = _names_map(self.model.names) or {}
+        for box, tid, cls, conf in zip(boxes.xyxy, boxes.id, boxes.cls, boxes.conf):
+            tid = _num(tid)
+            if tid is None:
+                continue
+            x1, y1, x2, y2 = (float(v) for v in box.tolist())
             if (y2 - y1) < self.min_box_height:
                 continue
-            cls = int(cls)
+            cls = int(_num(cls))
+            if cls in self.person_ids:
+                kind = "person"
+            elif cls in self.vehicle_ids:
+                kind = "vehicle"
+            else:
+                continue
             detections.append(Detection(
-                track_id=int(tid) if tid is not None else -1,
-                kind="person" if cls in self.person_ids else "vehicle",
-                label=self.model.names[cls],
-                conf=float(conf),
+                track_id=int(tid),
+                kind=kind,
+                label=names.get(cls, str(cls)),
+                conf=float(_num(conf)),
                 box=(x1, y1, x2, y2),
                 center=((x1 + x2) / 2, (y1 + y2) / 2),
                 foot=((x1 + x2) / 2, y2),
